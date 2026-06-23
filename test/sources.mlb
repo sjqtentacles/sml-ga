@@ -1,0 +1,15 @@
+(* Test executable basis: the ga library (which pulls in the vendored
+   sml-prng) plus the harness, helpers, and per-feature suites. *)
+$(SML_LIB)/basis/basis.mlb
+
+../src/ga.mlb
+
+harness.sml
+support.sml
+test_onemax.sml
+test_determinism.sml
+test_elitism.sml
+test_selection.sml
+test_realopt.sml
+entry.sml
+main.sml
