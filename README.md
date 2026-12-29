@@ -15,7 +15,7 @@ under both [MLton](http://mlton.org/) and [Poly/ML](https://www.polyml.org/).
 
 ## Status
 
-- 34 assertions, green on MLton and Poly/ML.
+- 54 assertions, green on MLton and Poly/ML.
 - Basis-library + vendored `sml-prng` only; deterministic across compilers.
 - Vendors `sml-prng` (Layout B) under
   `lib/github.com/sjqtentacles/sml-prng/`, so the repo builds standalone.
@@ -112,6 +112,8 @@ type 'g spec =
 type params =
   { popSize : int, generations : int, eliteCount : int, tournamentSize : int }
 
+exception Params of string              (* knob out of range *)
+
 type 'g population = 'g list
 
 val initPopulation : 'g spec -> int -> state -> 'g population * state
@@ -126,7 +128,12 @@ it for `generations` generations, and returns the fittest genome found, its
 fitness, and the best-fitness `history` (the initial population's best fitness
 followed by the best after each generation, so `generations + 1` entries in
 chronological order), plus the final PRNG state. With `eliteCount >= 1` the
-history is monotonically non-decreasing.
+history is monotonically non-decreasing. The genome returned is the best of
+*all* generations, so without elitism it can beat the last history entry.
+
+`run` and `evolve` raise `Params` unless `popSize >= 1`,
+`0 <= eliteCount <= popSize` and `tournamentSize >= 1` (and, for `run`,
+`generations >= 0`). A NaN fitness ranks below every number.
 
 ### Conventions
 
@@ -156,7 +163,7 @@ make example     # build + run examples/demo.sml
 make clean
 ```
 
-Both compilers run the same strict-TDD suite (34 assertions):
+Both compilers run the same strict-TDD suite (54 assertions):
 
 - **OneMax** — the GA improves monotonically (elitism) and reaches within two
   bits of the all-ones optimum after enough generations; `bestFitness` equals
@@ -200,8 +207,8 @@ Maximize the number of 1-bits in a 32-bit string.
   optimum fitness = 32.0 (the all-ones string)
 
 Seed 0x5EED. Best-fitness history (initial + each generation):
-  23.0 24.0 25.0 28.0 28.0 28.0 31.0 31.0 31.0 31.0
-  31.0 31.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0
+  23.0 24.0 25.0 28.0 28.0 28.0 31.0 31.0 31.0 32.0
+  32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0
   32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0
   32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0
   32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0 32.0
