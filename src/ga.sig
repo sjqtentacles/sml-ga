@@ -38,6 +38,7 @@ sig
      operators take the current PRNG `state` last and return `(value, state')`.
 
        fitness   : score a genome (higher is better); pure, deterministic.
+                   NaN ranks below every number.
        random    : build one fresh random genome.
        crossover : recombine two parents into one child.
        mutate    : perturb a genome. *)
@@ -59,6 +60,10 @@ sig
     , eliteCount     : int
     , tournamentSize : int }
 
+  (* Raised by `evolve` and `run` when a knob they use is outside the range
+     above, and by `evolve` on an empty population. *)
+  exception Params of string
+
   (* A population: the current generation's genomes (length = popSize). *)
   type 'g population = 'g list
 
@@ -68,7 +73,8 @@ sig
 
   (* `evolve spec params pop s` advances `pop` by a single generation:
      elites are preserved and the rest are produced by tournament selection,
-     crossover, and mutation. Returns the next population and PRNG state. *)
+     crossover, and mutation. Returns the next population and PRNG state.
+     `generations` is ignored. *)
   val evolve : 'g spec -> params -> 'g population -> state -> 'g population * state
 
   (* `best spec pop` is the fittest genome in `pop` paired with its fitness.
@@ -76,7 +82,8 @@ sig
   val best : 'g spec -> 'g population -> 'g * real
 
   (* `run spec params s` seeds a random population and evolves it for
-     `generations` generations, returning the best genome found, its fitness,
+     `generations` generations, returning the best genome found (in any
+     generation, not just the last; the earliest one on ties), its fitness,
      and the best-fitness `history`: the best fitness of the initial random
      population followed by the best fitness after each evolution step, so the
      list has `generations + 1` entries in chronological order, along with the

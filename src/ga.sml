@@ -29,6 +29,16 @@ struct
 
   type 'g population = 'g list
 
+  exception Params of string
+
+  (* The knobs one generation uses; `generations` only matters to `run`. *)
+  fun checkStep ({ popSize, eliteCount, tournamentSize, ... } : params) =
+    if popSize < 1 then raise Params "popSize must be >= 1"
+    else if eliteCount < 0 orelse eliteCount > popSize then
+      raise Params "eliteCount must be in 0..popSize"
+    else if tournamentSize < 1 then raise Params "tournamentSize must be >= 1"
+    else ()
+
   (* ---- ranking ------------------------------------------------------------
 
      A stable merge sort on `('a * real)` pairs, ordering by fitness
@@ -50,10 +60,11 @@ struct
 
   fun stableSort cmp xs =
     let
-      fun split [] = ([], [])
-        | split [x] = ([x], [])
-        | split (x :: y :: rest) =
-            let val (a, b) = split rest in (x :: a, y :: b) end
+      (* First half / second half: every element of `a` precedes every element
+         of `b`, which the left-biased merge needs to be stable. *)
+      fun split xs =
+        let val k = List.length xs div 2
+        in (List.take (xs, k), List.drop (xs, k)) end
       fun sort [] = []
         | sort [x] = [x]
         | sort xs =
@@ -63,10 +74,15 @@ struct
       sort xs
     end
 
+  (* `fitter (a, b)`: is fitness `a` strictly better than `b`? NaN ranks below
+     every number, negative infinity included, so this is a strict weak order. *)
+  fun fitter (a : real, b : real) =
+    a > b orelse (Real.isNan b andalso not (Real.isNan a))
+
   (* Order by fitness descending. Equal fitness compares EQUAL so the stable
      merge keeps earlier elements first. *)
   fun byFitnessDesc ((_, fa), (_, fb)) =
-    if fa > fb then LESS else if fa < fb then GREATER else EQUAL
+    if fitter (fa, fb) then LESS else if fitter (fb, fa) then GREATER else EQUAL
 
   (* Pair each genome with its fitness, preserving order. *)
   fun scored (spec : 'g spec) pop =
@@ -84,7 +100,7 @@ struct
             List.foldl
               (fn (x, (bestG, bestF)) =>
                  let val fx = #fitness spec x
-                 in if fx > bestF then (x, fx) else (bestG, bestF) end)
+                 in if fitter (fx, bestF) then (x, fx) else (bestG, bestF) end)
               (g0, f0) rest
         in
           (bg, bf)
@@ -117,7 +133,7 @@ struct
               val (i, s') = pick s
               val fi = Array.sub (fitArr, i)
             in
-              if fi > bestF then loop (m - 1, i, fi, s')
+              if fitter (fi, bestF) then loop (m - 1, i, fi, s')
               else loop (m - 1, bestI, bestF, s')
             end
       val (i0, s1) = pick s
@@ -131,6 +147,8 @@ struct
   fun evolve (spec : 'g spec) (params : params) pop s =
     let
       val { popSize, eliteCount, tournamentSize, ... } = params
+      val () = checkStep params
+      val () = if List.null pop then raise Params "empty population" else ()
       val arr = Array.fromList pop
       val n = Array.length arr
       val fitArr = Array.tabulate (n, fn i => #fitness spec (Array.sub (arr, i)))
@@ -141,10 +159,10 @@ struct
       val ranked = stableSort byFitnessDesc indexed
       val elites =
         List.map (fn (i, _) => Array.sub (arr, i))
-          (List.take (ranked, Int.min (Int.max (eliteCount, 0), n)))
+          (List.take (ranked, Int.min (eliteCount, n)))
 
       val nElite = List.length elites
-      val nChildren = Int.max (popSize - nElite, 0)
+      val nChildren = popSize - nElite
 
       (* produce one child: pick two parents by tournament, cross over, mutate. *)
       fun makeChild s =
@@ -172,20 +190,24 @@ struct
   fun run (spec : 'g spec) (params : params) s =
     let
       val { popSize, generations, ... } = params
+      val () = checkStep params
+      val () = if generations < 0 then raise Params "generations must be >= 0" else ()
       val (pop0, s1) = initPopulation spec popSize s
 
-      fun bestFitOf pop = #2 (best spec pop)
-
-      fun loop (0, pop, hist, s) = (pop, List.rev hist, s)
-        | loop (g, pop, hist, s) =
+      (* `top` is the best (genome, fitness) seen so far: without elitism the
+         final population may have lost it. *)
+      fun loop (0, _, top, hist, s) = (top, List.rev hist, s)
+        | loop (g, pop, top, hist, s) =
             let
               val (pop', s') = evolve spec params pop s
+              val now = best spec pop'
+              val top' = if fitter (#2 now, #2 top) then now else top
             in
-              loop (g - 1, pop', bestFitOf pop' :: hist, s')
+              loop (g - 1, pop', top', #2 now :: hist, s')
             end
 
-      val (popN, history, sN) = loop (generations, pop0, [bestFitOf pop0], s1)
-      val (bg, bf) = best spec popN
+      val top0 = best spec pop0
+      val ((bg, bf), history, sN) = loop (generations, pop0, top0, [#2 top0], s1)
     in
       ({ best = bg, bestFitness = bf, history = history }, sN)
     end
